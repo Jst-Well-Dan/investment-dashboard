@@ -17,6 +17,8 @@ site:
   author: Dan
   # Pages 地址（用于 README 和分享链接；不影响站内相对路径）
   base_url: https://jst-well-dan.github.io/investment-dashboard/
+  # 仓库地址：顶栏右上角的 GitHub 入口（留空就不渲染该按钮）
+  repo: https://github.com/Jst-Well-Dan/investment-dashboard
   disclaimer: 本站为个人研究记录，所有数字与结论仅供自己复盘使用，不构成投资建议。
 
 # 主题标签（条目上的分类，用于档案页搜索与标签展示）

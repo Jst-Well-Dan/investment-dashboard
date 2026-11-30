@@ -37,12 +37,17 @@ def topbar(site: dict, depth: int, current: str) -> str:
         f'<a href="{up}{h}"' + (' aria-current="page"' if key == current else "") + f'>{label}</a>'
         for h, label, key in nav
     )
+    # 仓库入口：地址写在 research.yaml 的 site.repo，没写就不渲染
+    repo = str(site.get("repo") or "").strip()
+    repo_link = (f'\n  <a class="iconbtn" href="{esc(repo)}" target="_blank" rel="noopener"'
+                 f' title="源码仓库 · GitHub">{home.icon("github")}<span>GitHub</span></a>'
+                 if repo else "")
     return f"""<a class="skip-link" href="#main">跳到主内容</a>
 <div class="topbar">
   <a class="brand" href="{up}index.html">{esc(site.get('title', "Dan's Investment Dashboard"))}</a>
   <nav aria-label="主导航">{links}</nav>
   <span class="spacer"></span>
-  <button class="iconbtn" id="theme-btn" type="button" title="切换浅色 / 深色">{home.icon('sun')}<span>明暗</span></button>
+  <button class="iconbtn" id="theme-btn" type="button" title="切换浅色 / 深色">{home.icon('sun')}<span>明暗</span></button>{repo_link}
 </div>
 """
 

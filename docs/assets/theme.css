@@ -133,7 +133,7 @@ svg.fit { width: 100%; height: auto; }
 .iconbtn {
   display: inline-flex; align-items: center; gap: 6px;
   border: 1px solid color-mix(in oklch, var(--honey-f) 40%, var(--band));
-  background: transparent; color: var(--band-muted);
+  background: transparent; color: var(--band-muted); text-decoration: none;
   border-radius: var(--r-sm); cursor: pointer; font: inherit; font-size: var(--fs-xs);
   padding: 5px 11px; line-height: 1.5; min-height: 32px;
 }
@@ -743,6 +743,9 @@ table.table td.date { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 560px) {
   .kpi-grid { grid-template-columns: minmax(0, 1fr); }
   .kpi + .kpi { padding-left: 0; border-left: 0; }
+  /* 窄屏顶栏只留图标，把宽度让给导航 */
+  .topbar .iconbtn { padding: 5px 8px; }
+  .topbar .iconbtn span { display: none; }
 }
 
 /* 窄屏表格：档案表 6 列挤不下，只保留 日期 / 研究 / 数据截至 / 结论 */
