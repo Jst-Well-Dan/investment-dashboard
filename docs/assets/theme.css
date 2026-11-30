@@ -138,6 +138,8 @@ svg.fit { width: 100%; height: auto; }
   padding: 5px 11px; line-height: 1.5; min-height: 32px;
 }
 .iconbtn:hover { color: var(--band-ink); border-color: var(--brand-f); }
+/* 只有图标、没有文字的胶囊（顶栏的仓库入口）：宽度收成方形，不然会比「明暗」跑偏 */
+.iconbtn-only { padding: 5px 9px; }
 .ui-icon { width: 14px; height: 14px; flex: none; }
 .skip-link {
   position: absolute; left: var(--s4); top: -48px; z-index: 80;
