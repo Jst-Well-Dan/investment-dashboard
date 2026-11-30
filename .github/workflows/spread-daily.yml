@@ -9,6 +9,10 @@ name: spread-daily
 #   spread/docs/     中间产物（spread.html / status.html / data/latest.json）
 # 本站构建再把 spread/docs/*.html 复制进 docs/research/valuation/ 上线。
 #
+# 首页另外两块看板（黄金 / GS50）不在这里取数：它们自己的 Actions 每天把产物提交进各自
+# 仓库，本流程的 pull_latest.py 直接读 raw.githubusercontent.com 上的 board.json /
+# YYYYMMDD.json 抄读数，所以云端也能跟着走，不需要谁的本机 clone。
+#
 # 为什么站点构建用 --partial：research.yaml 里 9 个研究页的 source 指向本机
 # （Investment_Workflow 下的个股研究），云端拿不到。--partial 让这些页面沿用
 # docs/ 里上次提交的副本，只重出「依赖数据、每天会变」的看板与首页/档案。
@@ -73,7 +77,9 @@ jobs:
           python spread/scripts/run_daily.py $args
 
       - name: 首页读数搬运
-        run: python scripts/pull_latest.py spread
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/pull_latest.py
 
       - name: 重出站点
         run: python -m scripts.sitegen.build --partial

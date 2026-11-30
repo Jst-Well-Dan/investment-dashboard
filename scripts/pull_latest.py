@@ -17,6 +17,13 @@ research.yaml 必须是唯一事实源。所以「最新数字」由这个脚本
     # <<< auto
 之间的内容。手写的 text: / summary: 一个字都不动。
 源文件找不到时打印提示并跳过，不会让 research.yaml 变成半截。
+
+数据从哪来（2026-11 起）：默认直接读两个看板仓库里 Actions 每天提交的产物 ——
+    gold  raw.githubusercontent.com/…/gold-dashboard/master/data/board.json
+    gs50  raw.githubusercontent.com/…/gs50-dashboard/main/docs/data/YYYYMMDD.json
+raw 走 CDN、不要 token，所以云端也能搬，不必等你本机 clone 够新。
+本机目录只在远端拿不到时兜底（离线、或想先看本地未提交的试验数据）。
+列目录用一次 GitHub API（有 GITHUB_TOKEN 就带上，绕开未认证的 60 次/小时配额）。
 """
 from __future__ import annotations
 
@@ -26,11 +33,26 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 YAML_PATH = ROOT / "research.yaml"
-# 两个看板的本地数据位置（可用环境变量覆盖）
+
+# 远端源（默认）
+GOLD_RAW = ("https://raw.githubusercontent.com/Jst-Well-Dan/gold-dashboard"
+            "/master/data/board.json")
+GS50_API = ("https://api.github.com/repos/Jst-Well-Dan/gs50-dashboard"
+            "/contents/docs/data")
+GS50_RAW = ("https://raw.githubusercontent.com/Jst-Well-Dan/gs50-dashboard"
+            "/main/docs/data/{name}")
+GS50_PROBE_DAYS = 70   # API 列不目录（限流/断网）时，按日期往回探这么久（≈ 45 个交易日）
+UA = "dan-investment-dashboard/pull_latest"
+
+# 本机兜底路径（可用环境变量覆盖）
 GOLD_JSON = Path(os.environ.get(
     "DAN_GOLD_JSON", r"E:/Python_Doc/Investment/20261107 黄金看板/data/board.json"))
 GS50_DIR = Path(os.environ.get(
@@ -46,6 +68,37 @@ SPARK_N = 40
 
 
 # ------------------------------------------------------------------ 取数
+def _http_get(url: str, headers: dict | None = None, timeout: int = 20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _api_headers() -> dict:
+    tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    h = {"Accept": "application/vnd.github+json"}
+    if tok:
+        h["Authorization"] = f"Bearer {tok}"
+    return h
+
+
+def _fetch_json(url: str, what: str, headers: dict | None = None, tries: int = 3):
+    """带几次重试的 JSON 拉取。404 直接抛 FileNotFoundError（不当成网络抖动重试）。"""
+    last: Exception | None = None
+    for i in range(tries):
+        try:
+            return json.loads(_http_get(url, headers))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                raise FileNotFoundError(url) from exc
+            last = exc
+        except Exception as exc:  # noqa: BLE001 —— 网络/解析都归到重试
+            last = exc
+        if i + 1 < tries:
+            time.sleep(1.5 * (i + 1))
+    raise RuntimeError(f"{what} 拉取失败：{last}")
+
+
 def _num(v: float, dp: int = 2) -> str:
     return f"{v:,.{dp}f}"
 
@@ -73,8 +126,19 @@ def _tone(v: float) -> str:
     return "up" if v > 0 else ("down" if v < 0 else "flat")
 
 
+def _gold_board() -> dict:
+    """黄金看板的最新 board.json：先读仓库远端，拿不到才退回本机 clone。"""
+    try:
+        return _fetch_json(GOLD_RAW, "gold-dashboard board.json")
+    except Exception as exc:  # noqa: BLE001
+        if not GOLD_JSON.exists():
+            raise
+        print(f"  远端拿不到（{exc}），回退本机 {GOLD_JSON}")
+        return json.loads(GOLD_JSON.read_text(encoding="utf-8"))
+
+
 def pull_gold() -> dict:
-    d = json.loads(GOLD_JSON.read_text(encoding="utf-8"))
+    d = _gold_board()
     g = d["hero"]["gold"]
     cny = d["hero"]["gold_cny"]
     ins = d["insights"]
@@ -112,16 +176,63 @@ def pull_gold() -> dict:
     }
 
 
-def pull_gs50() -> dict:
+def _gs50_names() -> list[str]:
+    """列一下远端 docs/data 里有哪些日文件（升序）。拿不到就返回空，交给按日期探。"""
+    try:
+        items = _fetch_json(GS50_API, "gs50 数据目录", _api_headers(), tries=2)
+        names = sorted(i["name"] for i in items
+                       if isinstance(i, dict) and str(i.get("name", "")).endswith(".json"))
+        if names:
+            return names
+        print("  gs50 数据目录是空的，按日期往回探")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  列 gs50 数据目录失败（{exc}），按日期往回探 {GS50_PROBE_DAYS} 天")
+    return []
+
+
+def _gs50_probe_rows() -> list[dict]:
+    """API 用不了时的兜底：把最近 GS50_PROBE_DAYS 天各探一遍，拿到的按日期升序。
+    周末与节假日就是 404，直接跳。并发 8 路，70 次探针大约 2 秒。"""
+    names = [f"{d:%Y%m%d}.json" for d in
+             (dt.date.today() - dt.timedelta(days=k) for k in range(GS50_PROBE_DAYS))]
+
+    def one(name: str):
+        try:
+            return json.loads(_http_get(GS50_RAW.format(name=name), timeout=15))
+        except Exception:  # noqa: BLE001
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        rows = [r for r in pool.map(one, names) if r]
+    return sorted(rows, key=lambda r: r["day"])
+
+
+def _gs50_rows() -> list[dict]:
+    """GS50 最近 SPARK_N 个交易日的日数据（升序）。远端优先，本机目录兜底。"""
+    names = _gs50_names()
+    if names:
+        names = names[-SPARK_N:]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            return list(pool.map(
+                lambda n: _fetch_json(GS50_RAW.format(name=n), f"gs50 {n}", tries=2), names))
+    rows = _gs50_probe_rows()
+    if rows:
+        print(f"  按日期探到 {len(rows)} 天（{rows[0]['day']} → {rows[-1]['day']}）")
+        return rows[-SPARK_N:]
     files = sorted(glob.glob(str(GS50_DIR / "*.json")))
-    if len(files) < 2:
-        raise RuntimeError(f"{GS50_DIR} 下的日数据不足两个")
-    cur = json.loads(Path(files[-1]).read_text(encoding="utf-8"))
-    prev = json.loads(Path(files[-2]).read_text(encoding="utf-8"))
+    if not files:
+        raise RuntimeError(f"远端与本机都拿不到 gs50 日数据（{GS50_DIR}）")
+    print(f"  远端拿不到，回退本机 {GS50_DIR}")
+    return [json.loads(Path(f).read_text(encoding="utf-8")) for f in files[-SPARK_N:]]
+
+
+def pull_gs50() -> dict:
+    rows = _gs50_rows()
+    if len(rows) < 2:
+        raise RuntimeError("gs50 日数据不足两个（算不出较昨日）")
+    cur, prev = rows[-1], rows[-2]
     delta = cur["score"] - prev["score"]
-    spark = []
-    for f in files[-SPARK_N:]:
-        spark.append(round(json.loads(Path(f).read_text(encoding="utf-8"))["score"], 1))
+    spark = [round(r["score"], 1) for r in rows]
     day = cur["day"]
 
     metrics = [
@@ -283,25 +394,25 @@ def patch(text: str, entry_id: str, block: list[str]) -> tuple[str, bool]:
 
 def main() -> int:
     which = (sys.argv[1] if len(sys.argv) > 1 else "all").lower()
-    jobs = []
-    if which in ("all", "gold"):
-        jobs.append(("gold-dashboard", pull_gold, GOLD_JSON))
-    if which in ("all", "gs50"):
-        jobs.append(("gs50-dashboard", pull_gs50, GS50_DIR))
-    if which in ("all", "spread"):
-        jobs.append(("spread-dashboard", pull_spread, SPREAD_JSON))
+    # 远端优先，拿不到才回退本机；两边都失败就跳过，不动 research.yaml
+    jobs = {"gold": ("gold-dashboard", pull_gold),
+            "gs50": ("gs50-dashboard", pull_gs50),
+            "spread": ("spread-dashboard", pull_spread)}
+    if which == "all":
+        picked = list(jobs.values())
+    elif which in jobs:
+        picked = [jobs[which]]
+    else:
+        print(f"不认识的参数 {which}（gold / gs50 / spread / all）")
+        return 2
 
     text = YAML_PATH.read_text(encoding="utf-8")
     changed = False
-    for entry_id, fn, src in jobs:
-        exists = src.exists() if isinstance(src, Path) else True
-        if not exists:
-            print(f"跳过 {entry_id}：找不到 {src}")
-            continue
+    for entry_id, fn in picked:
         try:
             data = fn()
         except Exception as exc:  # noqa: BLE001
-            print(f"跳过 {entry_id}：读取失败 {exc}")
+            print(f"跳过 {entry_id}：{exc}")
             continue
         text, ok = patch(text, entry_id, yaml_block(data))
         changed = changed or ok

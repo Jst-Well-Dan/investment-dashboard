@@ -19,9 +19,14 @@ python scripts/pull_latest.py        # 从黄金 / GS50 / 股债收益差的数�
 python -m scripts.sitegen.build      # 重建整站 + 检查
 ```
 
-股债收益差那块现在**云端自己跑**（`.github/workflows/spread-daily.yml`，每交易日北京 18:10 / 20:10），
+股债收益差那块**云端自己跑**（`.github/workflows/spread-daily.yml`，每交易日两拍），
 不用手动；上面这两条是本地想立刻看到新数时的做法。
-黄金 / GS50 的读数仍由它们自己的 Actions 出数，本站这边需要跑一次 `pull_latest.py` 才会抄过来。
+黄金 / GS50 的读数仍由它们自己的 Actions 出数，但本站不需要等本机 clone：
+`pull_latest.py` 默认直接读两个仓库 `raw.githubusercontent.com` 上的产物
+（`gold-dashboard/master/data/board.json`、`gs50-dashboard/main/docs/data/YYYYMMDD.json`），
+只有远端拿不到时才回退本机目录（`DAN_GOLD_JSON` / `DAN_GS50_DIR` 可覆盖）。
+列 gs50 目录用一次 GitHub API，带 `GITHUB_TOKEN` 可绕开未认证的 60 次/小时限额；
+云端的每日流程会无条件搬一次，所以那两块看板会自动跟着上游更新。
 
 `scripts/pull_latest.py` 只替换 `research.yaml` 里每条研究 `latest:` 下 `# >>> auto` 到 `# <<< auto`
 之间的内容；你手写的 `text:` / `summary:` 一个字都不动。源文件找不到时会跳过并提示，
@@ -252,7 +257,8 @@ spread/docs/      中间产物：spread.html / status.html / data/latest.json（
 **每天怎么跑**：`.github/workflows/spread-daily.yml`（定时北京 18:10 / 20:10，也可手动 `workflow_dispatch`）
 
 1. `python spread/scripts/run_daily.py` → 抓 8 个接口，重出 `spread/docs/*.html` + `latest.json`
-2. `python scripts/pull_latest.py spread` → 只搬读数进 `research.yaml` 的 auto 块
+2. `python scripts/pull_latest.py` → 搬读数进 `research.yaml` 的 auto 块
+   （黄金 + GS50 + 股债收益差三块，其中黄金/GS50 从它们仓库的 raw 产物读）
 3. `python -m scripts.sitegen.build --partial` → 重出站点
 4. 有变化就 commit + push，Pages 自动上线
 
