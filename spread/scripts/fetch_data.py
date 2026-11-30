@@ -8,7 +8,7 @@
     股债收益差     akshare stock_ebs_lg        乐咕乐股成品利差，首选
     指数日线      tushare index_daily         抓一次存一份，之后只补尾巴
     沪深300 PE/PB tushare index_dailybasic    PE 兜底：乐咕拿不到时自己拼
-    中债/美债10Y  akshare bond_zh_us_rate     中债登 + 财政部
+    中债/美债10Y  akshare bond_zh_us_yield_em 中债登 + 财政部（1.20.41 前的名字是 bond_zh_us_rate）
     指数 PE 兜底  中证官网 perf 接口           tushare 没有时用它补
 
 每次运行都会往 data/fetch_manifest.json 记一笔台账（谁、何时、成功没、为什么跳过），
@@ -257,15 +257,20 @@ def fetch_legu():
 
 
 def fetch_rates():
-    """akshare bond_zh_us_rate 底层走东财，系统代理挂着时会连不上 —— 临时摘掉代理再试。"""
+    """中美 10Y：akshare 在 1.20.41 把 bond_zh_us_rate 改名 bond_zh_us_yield_em（旧名直接删掉），
+    这里按版本挑存在的那个，免得云端装到新版就整组数据静默停更。
+    底层都走东财，系统代理挂着时会连不上 —— 临时摘掉代理再试。"""
     import akshare as ak
+    fn = getattr(ak, "bond_zh_us_yield_em", None) or getattr(ak, "bond_zh_us_rate", None)
     path = os.path.join(DATA, "rates.csv")
     had = os.path.exists(path)
     saved = {k: os.environ.pop(k) for k in
              ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy")
              if k in os.environ}
     try:
-        df = ak.bond_zh_us_rate(start_date="20050101")
+        if fn is None:
+            raise RuntimeError(f"akshare {ak.__version__} 里找不到中美国债接口")
+        df = fn(start_date="20050101")
     except Exception as e:
         return ("stale" if had else "fail"), None, f"接口报错：{str(e)[:70]}"
     finally:
