@@ -91,19 +91,19 @@ research:
     url: https://jst-well-dan.github.io/gold-dashboard/
     repo: https://github.com/Jst-Well-Dan/gold-dashboard
     date: 2026-11-07
-    data_asof: 2026-12-28
+    data_asof: 2026-12-29
     today: true
     summary: 不预测金价，只把黄金正在反映什么摊开：制度层 / 宏观层 / 市场层，41 个数据接口、30+ 指标，每图带最新值与 10 年分位。
     latest:
       date: 2026-11-11
       # >>> auto（由 scripts/pull_latest.py 写入，不要手改）
-      asof: 2026-12-28
+      asof: 2026-12-29
       verdict: "偏利空 · 熊市调整"
       tone: down
-      text_auto: "国际金价 3,611.8 美元/盎司（-0.96%）；年初至今 -16.58%；人民币金价 775.9 元/克。"
+      text_auto: "国际金价 3,626.5 美元/盎司（+0.65%）；年初至今 -16.24%；人民币金价 775.9 元/克。"
       metrics:
-        - {k: 国际金价, v: "3,611.8", u: "美元/盎司", d: "-0.96% 单日", tone: down}
-        - {k: 年初至今, v: "-16.58%", u: "", d: "人民币金价 775.9", tone: down}
+        - {k: 国际金价, v: "3,626.5", u: "美元/盎司", d: "+0.65% 单日", tone: up}
+        - {k: 年初至今, v: "-16.24%", u: "", d: "人民币金价 775.9", tone: down}
         - {k: 本轮累计, v: "-33%", u: "", d: "第16轮 · 11 个月", tone: down}
         - {k: 地缘威胁, v: "133", u: "", d: "接近历史均值 100", tone: flat}
       spark: [4113.7, 4051.8, 4015.9, 4050.2, 4038.7, 4107.0, 4305.2, 4419.7, 4420.4, 4420.6,
